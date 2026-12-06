@@ -88,11 +88,26 @@ Plan: 36 to add, 0 to change, 0 to destroy.
 
 <!-- 基礎・実装・発展1・発展2の順に進め、できたところまで書いて提出します。 -->
 
-- どこまで進んだか：基礎 / 実装 / 発展1 / 発展2
+- どこまで進んだか：基礎（未済： 実装 / 発展1 / 発展2）
 - やったこと：
+- - `simplechat` のシステムを AWS にデプロイし、Cognito 認証・チャット画面の動作・CloudWatch Logs の記録を確認した。
+  - `terraform state list` で作成されたリソースとアプリ構成の対応を整理し、実際のログのトークン数をもとに `us.amazon.nova-lite-v1:0` の月額試算を行った。
 - 基礎の記録（動作・公開範囲・構成・月額試算。実装・発展1・発展2 は下の欄に書きます）：
-- AI ツールを使った箇所と、自分で確かめた範囲：
+
+| 記録すること | 書く内容 |
+|---|---|
+| 動作<br>（ログで確かめたこと） | 2026-12-05 12:41〜12:42（UTC / 日本時間 21:41〜21:42）に 5 回の質問を実行し、ログで以下を確認した。<br>・使用モデル：us.amazon.nova-lite-v1:0<br>・トークン数：1回目は入力 4 / 出力 69（計 73）、会話を重ねると履歴が含まれるため入力が 4 → 83 → 167 → 349 → 696 と増加。5回目は出力が上限の 512 に達し stopReason: "max_tokens" で終了。<br>・実行時間：初回はコールドスタート（Init Duration: 336.17ms）を含め 2673.11ms、2回目以降は 952.79ms〜2967.63ms。 |
+| 公開範囲 | ・画面の URL： インターネットに公開されており、URL を知っていれば誰でもログイン画面を開ける。<br>・サインアップ： 画面からの新規登録はできず、設定ファイルに許可したメールアドレスの人だけが使える。<br>・API・チャット機能： ログインしていない状態では 401 エラーで拒否されるため、AI との会話チャットは使えない。 |
+| 構成 | ・画面の配信：aws_cloudfront_distribution.website、aws_cloudfront_origin_access_control.website<br>・画面ファイルの保存：aws_s3_bucket.website、aws_s3_object.index_html、aws_s3_object.frontend、aws_s3_object.config_js など<br>・利用者の認証：aws_cognito_user_pool.main、aws_cognito_user_pool_client.chatbot、aws_cognito_user.allowed<br>・APIの入り口：aws_api_gateway_rest_api.chat、aws_api_gateway_resource.chat、aws_api_gateway_method.chat_post、aws_api_gateway_authorizer.cognito<br>・アプリの処理：aws_lambda_function.chat、aws_iam_role.chat_lambda<br>・回答の生成：aws_iam_role_policy.chat_lambda_bedrock<br>・ログ：aws_cloudwatch_log_group.chat_lambda |
+| 月額試算 | 1.前提： 50人 × 1日20回 × 20日 ＝ 月 20,000 回<br>2.STEP5のログ5回分の平均から、1回あたり入力 260・出力 233 トークンと仮定<br>3.us.amazon.nova-lite-v1:0（Amazon Nova Lite）単価（Nova Lite）： 入力 $0.00006 / 1,000トークン、出力 $0.00024 / 1,000トークン。<br>・推論の月額： 20,000 × (260 × 0.00006 ÷ 1,000 ＋ 233 × 0.00024 ÷ 1,000) ＝ 約 $1.43 / 月（約 215 円）。<br>・その他： Lambda や API Gateway などは無料利用枠内（枠外でも月 $0.5 未満）。 |
+
+- **AIツールを使った箇所：** `terraform state list` で出力されたリソース一覧と役割の対応づけ、月額コストの計算式の整理、文章の要約に AI を使用した。
+  - **自分で確かめた範囲：** Terraform コマンド（`plan` / `apply` / `state list`）の実行、ブラウザ上でのログイン・チャット応答の確認、CloudWatch Logs に記録された実際のトークン数やモデル名の確認は自分で行った。
 - 気づき・疑問：
+  - 会話履歴が毎回プロンプトに含まれて送信されるため、やり取りを重ねるほど `inputTokens` が増加し、それがそのまま月額の推論コストに直結することが数値で実感できた。
+  - 会話履歴が毎回プロンプトに含まれて送信されるため、やり取りを重ねるほど `inputTokens` が増加し、それがそのまま月額の推論コストに直結することが数値で実感できた。
+  - どのリソースが「新規作成（`aws_...`）」で、どれが「既存設定の参照（`data.aws_...`）」なのかを `terraform state list` の接頭辞から読み分けられるようになった。
+  - 会話履歴が毎回プロンプトに含まれて送信されるため、やり取りを重ねるほど `inputTokens` が増加し、それがそのまま月額の推論コストに直結することが数値で実感できた。
 
 ### 実装 の記録
 
@@ -136,6 +151,6 @@ Plan: 36 to add, 0 to change, 0 to destroy.
 <!-- 宿題まで書き終え、もう AWS を使わないと決めたときに片付けて、この欄を書いて push します。
      期限を過ぎても発展を続ける場合は「後で行う」を選んで予定の時期を書き、片付けたらこの欄を書き直して push します。 -->
 
-- 片付けの状況：済 / 後で行う（予定の時期：　　）
+- 片付けの状況：済 / 後で行う（予定の時期：2026年12月中旬ごろに `terraform destroy` を実行予定）
 - `terraform destroy` の最後の行：
 - state 用のバケットの削除（`delete-state-bucket.sh` の最後の行。バケット名に含まれるアカウント ID は伏せます）：
